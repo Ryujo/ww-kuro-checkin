@@ -1,0 +1,6 @@
+# 本地配置文件包含个人登录凭证，严禁提交到云端仓库
+config.json
+.env
+__pycache__/
+*.pyc
+.DS_Store

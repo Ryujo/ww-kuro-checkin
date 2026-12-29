@@ -1,0 +1,10 @@
+{
+  "accounts": [
+    {
+      "name": "我的鸣潮账号",
+      "token": "在这里粘贴你的库街区登录凭证",
+      "dev_code": "",
+      "distinct_id": ""
+    }
+  ]
+}

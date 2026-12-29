@@ -1,0 +1,35 @@
+name: 鸣潮库街区每日自动签到
+
+on:
+  schedule:
+    # UTC 22:00 = 北京时间次日 06:00（每天早上 6 点自动执行）
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+    # 允许在页面上随时点击“手动运行”立即测试
+
+permissions:
+  contents: read
+
+jobs:
+  daily-checkin:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 准备运行环境
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 执行鸣潮与库街区签到
+        env:
+          KURO_TOKEN: ${{ secrets.KURO_TOKEN }}
+          KURO_DEV_CODE: ${{ secrets.KURO_DEV_CODE }}
+          KURO_DISTINCT_ID: ${{ secrets.KURO_DISTINCT_ID }}
+          KURO_ACCOUNTS: ${{ secrets.KURO_ACCOUNTS }}
+          BARK_URL: ${{ secrets.BARK_URL }}
+          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+        run: python checkin.py
