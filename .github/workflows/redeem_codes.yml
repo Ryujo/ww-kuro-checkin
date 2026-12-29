@@ -1,0 +1,52 @@
+name: 鸣潮新兑换码自动监控提醒
+
+on:
+  schedule:
+    # 北京时间 09:00、13:00、17:00 自动巡查
+    - cron: "0 1,5,9 * * *"
+    # 北京时间 20:30、22:30 加密巡查（覆盖版本前瞻直播发码时段）
+    - cron: "30 12,14 * * *"
+  workflow_dispatch:
+    inputs:
+      test_notify:
+        description: "发送一条测试通知，验证手机推送是否正常"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  monitor-redeem-codes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 准备运行环境
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 巡查库街区新兑换码并推送提醒
+        env:
+          BARK_URL: ${{ secrets.BARK_URL }}
+          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+          TEST_NOTIFY: ${{ inputs.test_notify }}
+        run: python redeem_codes.py
+
+      - name: 保存已提醒兑换码记录（防重复推送）
+        run: |
+          if git diff --quiet data/redeem_codes.json; then
+            echo "本次无新兑换码记录需要保存"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/redeem_codes.json
+          git commit -m "chore: 记录已提醒的鸣潮新兑换码 [skip ci]"
+          git pull --rebase
+          git push

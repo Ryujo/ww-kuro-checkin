@@ -28,6 +28,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from notifier import send_optional_notifications
+
 # 确保控制台输出统一使用 UTF-8，避免中文乱码
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -605,80 +607,6 @@ def load_accounts() -> list[AccountConfig]:
     return accounts
 
 
-def send_optional_notifications(title: str, content: str) -> None:
-    """按需发送消息通知（仅当用户配置了对应环境变量时才会发送）。"""
-    # 1. Bark（iOS 常用推送）
-    bark_url = os.environ.get("BARK_URL", "").strip().rstrip("/")
-    if bark_url:
-        try:
-            body = json.dumps({"title": title, "body": content}).encode("utf-8")
-            req = urllib.request.Request(
-                bark_url,
-                data=body,
-                headers={"Content-Type": "application/json; charset=utf-8"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=15):
-                print("📨 已通过 Bark 发送签到通知")
-        except Exception as exc:
-            print(f"⚠️ Bark 通知发送失败：{exc}")
-
-    # 2. Server酱（微信推送）
-    sc_key = os.environ.get("SERVERCHAN_KEY", "").strip()
-    if sc_key:
-        try:
-            url = f"https://sctapi.ftqq.com/{sc_key}.send"
-            body = urllib.parse.urlencode({"title": title, "desp": content}).encode("utf-8")
-            req = urllib.request.Request(url, data=body, method="POST")
-            with urllib.request.urlopen(req, timeout=15):
-                print("📨 已通过 Server酱 发送签到通知")
-        except Exception as exc:
-            print(f"⚠️ Server酱 通知发送失败：{exc}")
-
-    # 3. PushPlus（微信推送）
-    pp_token = os.environ.get("PUSHPLUS_TOKEN", "").strip()
-    if pp_token:
-        try:
-            body = json.dumps(
-                {
-                    "token": pp_token,
-                    "title": title,
-                    "content": content.replace("\n", "<br>"),
-                    "template": "html",
-                }
-            ).encode("utf-8")
-            req = urllib.request.Request(
-                "https://www.pushplus.plus/send",
-                data=body,
-                headers={"Content-Type": "application/json; charset=utf-8"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=15):
-                print("📨 已通过 PushPlus 发送签到通知")
-        except Exception as exc:
-            print(f"⚠️ PushPlus 通知发送失败：{exc}")
-
-    # 4. 通用 Webhook（飞书 / 钉钉 / 企业微信文本机器人）
-    webhook_url = os.environ.get("WEBHOOK_URL", "").strip()
-    if webhook_url:
-        try:
-            text_body = f"{title}\n\n{content}"
-            if "feishu.cn" in webhook_url or "larksuite.com" in webhook_url:
-                payload: dict[str, Any] = {"msg_type": "text", "content": {"text": text_body}}
-            else:
-                payload = {"msgtype": "text", "text": {"content": text_body}}
-            req = urllib.request.Request(
-                webhook_url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json; charset=utf-8"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=15):
-                print("📨 已通过 Webhook 发送签到通知")
-        except Exception as exc:
-            print(f"⚠️ Webhook 通知发送失败：{exc}")
-
-
 def write_github_summary(title: str, reports: list[AccountReport]) -> None:
     summary_file = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
     if not summary_file:
@@ -723,7 +651,7 @@ def main() -> int:
     )
 
     write_github_summary(title, reports)
-    send_optional_notifications(title, summary_text)
+    send_optional_notifications(title, summary_text, scene="签到通知")
 
     print("\n========== 执行汇总 ==========")
     print(summary_text)
