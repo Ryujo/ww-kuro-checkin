@@ -93,6 +93,7 @@ class AccountConfig:
 class AccountReport:
     account_label: str
     success: bool = True
+    did_new_work: bool = False
     lines: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
@@ -234,7 +235,7 @@ class KuroClient:
                 )
         return roles
 
-    def game_signin(self, user_id: str, role_id: str, server_id: str) -> tuple[bool, str]:
+    def game_signin(self, user_id: str, role_id: str, server_id: str) -> tuple[bool, bool, str]:
         now_bj = datetime.now(BEIJING_TZ)
         req_month = now_bj.strftime("%m")
 
@@ -271,16 +272,16 @@ class KuroClient:
         if code == 200:
             reward_text = self._fetch_latest_reward(user_id, role_id, server_id)
             if reward_text:
-                return True, f"签到成功，获得：{reward_text}"
-            return True, "签到成功"
+                return True, True, f"签到成功，获得：{reward_text}"
+            return True, True, "签到成功"
 
         if code in ALREADY_SIGNED_CODES or "已签到" in msg or "重复" in msg:
             reward_text = self._fetch_latest_reward(user_id, role_id, server_id)
             if reward_text:
-                return True, f"今日已签到（今日奖励：{reward_text}）"
-            return True, "今日已签到"
+                return True, False, f"今日已签到（今日奖励：{reward_text}）"
+            return True, False, "今日已签到"
 
-        return False, f"签到失败（状态码 {code}：{msg or '未知错误'}）"
+        return False, False, f"签到失败（状态码 {code}：{msg or '未知错误'}）"
 
     def _fetch_latest_reward(self, user_id: str, role_id: str, server_id: str) -> str:
         try:
@@ -309,15 +310,15 @@ class KuroClient:
             return ""
         return ""
 
-    def bbs_signin(self) -> tuple[bool, str]:
+    def bbs_signin(self) -> tuple[bool, bool, str]:
         resp = self.post(ENDPOINTS["user_sign_in"], {"gameId": "2"})
         code = resp.get("code")
         msg = str(resp.get("msg") or "")
         if code == 200:
-            return True, "社区签到成功"
+            return True, True, "社区签到成功"
         if code in ALREADY_SIGNED_CODES or "已签到" in msg or "重复" in msg:
-            return True, "社区今日已签到"
-        return False, f"社区签到失败（状态码 {code}：{msg or '未知错误'}）"
+            return True, False, "社区今日已签到"
+        return False, False, f"社区签到失败（状态码 {code}：{msg or '未知错误'}）"
 
     def get_task_process(self, user_id: str) -> list[dict[str, Any]]:
         resp = self.post(ENDPOINTS["task_process"], {"gameId": "0", "userId": user_id})
@@ -445,8 +446,12 @@ def run_for_account(account: AccountConfig, index: int) -> AccountReport:
                 if role["serverName"]:
                     role_label = f"{role_label}（{role['serverName']}）"
                 try:
-                    ok, detail = client.game_signin(user_id, role["roleId"], role["serverId"])
+                    ok, newly_signed, detail = client.game_signin(
+                        user_id, role["roleId"], role["serverId"]
+                    )
                     if ok:
+                        if newly_signed:
+                            report.did_new_work = True
                         report.add(f"🎮 《鸣潮》[{role_label}]：{detail}")
                     else:
                         report.fail(f"《鸣潮》[{role_label}]：{detail}")
@@ -457,8 +462,10 @@ def run_for_account(account: AccountConfig, index: int) -> AccountReport:
     # 2. 库街区社区签到 + 日常任务
     if account.enable_bbs_tasks:
         try:
-            ok, detail = client.bbs_signin()
+            ok, newly_signed, detail = client.bbs_signin()
             if ok:
+                if newly_signed:
+                    report.did_new_work = True
                 report.add(f"📌 {detail}")
             else:
                 report.fail(detail)
@@ -495,6 +502,8 @@ def run_for_account(account: AccountConfig, index: int) -> AccountReport:
                             if post_id and client.view_post(post_id):
                                 viewed += 1
                             _gentle_pause()
+                        if viewed > 0:
+                            report.did_new_work = True
                         report.add(f"📖 浏览帖子：完成 {viewed}/{need_view} 次")
 
                     if need_like > 0:
@@ -503,6 +512,8 @@ def run_for_account(account: AccountConfig, index: int) -> AccountReport:
                             if client.like_post(post):
                                 liked += 1
                             _gentle_pause()
+                        if liked > 0:
+                            report.did_new_work = True
                         report.add(f"👍 点赞帖子：完成 {liked}/{need_like} 次")
             else:
                 report.add("📖 浏览 / 点赞任务：今日已完成")
@@ -513,6 +524,8 @@ def run_for_account(account: AccountConfig, index: int) -> AccountReport:
                     if client.share_task():
                         shared += 1
                     _gentle_pause()
+                if shared > 0:
+                    report.did_new_work = True
                 report.add(f"🔗 分享帖子：完成 {shared}/{need_share} 次")
             else:
                 report.add("🔗 分享任务：今日已完成")
@@ -650,8 +663,14 @@ def main() -> int:
         f"【{rep.account_label}】\n" + "\n".join(rep.lines) for rep in reports
     )
 
+    is_scheduled = os.environ.get("GITHUB_EVENT_NAME", "").strip() == "schedule"
+    any_new_work = any(rep.did_new_work for rep in reports)
+
     write_github_summary(title, reports)
-    send_optional_notifications(title, summary_text, scene="签到通知")
+    if is_scheduled and all_ok and not any_new_work:
+        print("ℹ️ 今日所有签到与日常任务此前均已完成，本次兜底巡查跳过重复推送。")
+    else:
+        send_optional_notifications(title, summary_text, scene="签到通知")
 
     print("\n========== 执行汇总 ==========")
     print(summary_text)
